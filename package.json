@@ -1,0 +1,56 @@
+{
+  "name": "llm-autokit",
+  "version": "0.1.0",
+  "description": "Auto-configure and call Claude, ChatGPT and Gemini through one tiny, dependency-free API.",
+  "type": "module",
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    }
+  },
+  "bin": {
+    "llm-autokit": "./dist/esm/cli.js"
+  },
+  "files": [
+    "dist",
+    "templates",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc && tsc -p tsconfig.cjs.json && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json && echo '{\"type\":\"module\"}' > dist/esm/package.json && chmod +x dist/esm/cli.js",
+    "dev": "tsc --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "llm",
+    "claude",
+    "anthropic",
+    "openai",
+    "chatgpt",
+    "gemini",
+    "ai",
+    "sdk"
+  ],
+  "license": "MIT",
+  "author": "rana-devanand",
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  },
+  "module": "./dist/esm/index.js",
+  "publishConfig": {
+    "access": "public"
+  }
+}
