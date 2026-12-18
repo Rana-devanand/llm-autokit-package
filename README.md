@@ -4,12 +4,92 @@ Scaffolds a ready-to-use `llm/` folder into your project for **Claude**, **ChatG
 
 ```bash
 npm i -D llm-autokit
-npx llm-autokit init            # creates ./llm, .env.example and adds the keys to .env
+npx llm-autokit init            # asks which backend you use, then scaffolds it
 ```
 
-Options: `--dir <name>` (default `llm`), `--force` (overwrite existing files).
+`init` asks which backend you are integrating with:
 
-## What you get
+| Backend | What you get |
+|---|---|
+| **Node.js** | An `llm/` folder you import in your server code, plus `.env.example` and the keys added to `.env` |
+| **Supabase** | An Edge Function (Deno) plus the same LLM library, ready for `supabase functions deploy` |
+| **Python** | An `llm/` package (standard library only) you import in your Python code, plus `.env.example` and the keys added to `.env` |
+
+Options: `--backend node|supabase|python` (skips the question; without a terminal it defaults to `node`), `--dir <name>` (default `llm`; for Supabase it is also the function's name; for Python it is the import name, so letters, numbers and `_` only), `--force` (overwrite existing files).
+
+If the target folder already exists, `init` asks whether to **create a new folder** (you type the name), **overwrite**, or **cancel**. Without a terminal it skips existing files; with `--force` it overwrites without asking.
+
+## Python
+
+```bash
+npx llm-autokit init --backend python
+```
+
+Creates an `llm/` package with the same four functions in snake_case. It uses only the standard library, so there is nothing to `pip install`. Needs Python 3.9+.
+
+```python
+from llm import generate, chat, stream, generate_with
+
+result = generate("Capital of France?")
+print(result.data, result.provider)
+
+person = generate("Sam is 30", format="json", schema='{ "name": string, "age": number }')
+print(person.data["name"])
+
+for chunk in stream("Write a haiku"):
+    print(chunk, end="", flush=True)
+
+pinned = generate_with("claude", "Hi", model="claude-opus-5-5")   # one provider, switches between its models
+```
+
+- Results have `data`, `text`, `provider`, `model`, `input_tokens`, `output_tokens`.
+- Options are snake_case: `provider`, `fallback`, `model`, `system`, `temperature`, `max_tokens`, `format`, `schema`, `on_fallback`, and for `generate_with` `switch_models`, `on_switch`.
+- Errors: `AllProvidersFailedError`, `AllModelsFailedError` (both with `.attempts`), `ValueError` for a model not in `models.json`, `LLMError` from the direct `ask_*` / `chat_*` / `stream_*` functions.
+- Keys come from `.env` in the folder you run Python in (already-set environment variables win). Models are chosen in `llm/models.json`.
+- Run the demo from your project root with `python -m llm.example`. The functions are synchronous; in an `async def` route use `await asyncio.to_thread(generate, prompt)`.
+
+## Supabase Edge Functions
+
+```bash
+npx llm-autokit init --backend supabase
+```
+
+```
+supabase/functions/
+  _shared/llm/    the library: manager, claude, openai, gemini, config, models.ts, types, utils
+  llm/index.ts    the edge function: HTTP in, generate / chat / stream / generateWith out
+  .env            your API keys (loaded by `supabase functions serve`)
+  .env.example
+```
+
+```bash
+supabase functions serve llm                              # run locally
+supabase secrets set --env-file supabase/functions/.env   # upload the keys
+supabase functions deploy llm
+```
+
+Call it from your app with `supabase-js`:
+
+```ts
+const { data } = await supabase.functions.invoke("llm", {
+  body: { action: "generate", prompt: "Capital of France?" },
+});
+
+// JSON output, chat, and one provider with model switching
+await supabase.functions.invoke("llm", { body: { action: "generate", prompt: "Sam is 30", options: { format: "json", schema: '{ "name": string }' } } });
+await supabase.functions.invoke("llm", { body: { action: "chat", messages: [{ role: "user", content: "Hi" }] } });
+await supabase.functions.invoke("llm", { body: { action: "generateWith", provider: "claude", prompt: "Hi", options: { model: "claude-opus-5-5" } } });
+```
+
+`action: "stream"` replies with Server-Sent Events (`data: {"text":"..."}` per chunk, then `data: "[DONE]"`); read it with `fetch`.
+
+- Accepted `options`: `provider`, `fallback`, `switchModels`, `model`, `system`, `temperature`, `maxTokens` (capped at 4096), `format`, `schema`.
+- Errors: `400` bad request or a model not in `models.ts`, `502` every provider/model failed (with `attempts`), `500` no API keys set.
+- Models are chosen in `_shared/llm/models.ts` (the Node scaffold uses `models.json`).
+- Keep Supabase's default **JWT verification** on. Without it anyone could call the function and spend your API credits.
+- Use the library from your own functions too: `import { generate } from "../_shared/llm/index.ts"`.
+
+## What you get (Node.js)
 
 ```
 llm/

@@ -1,7 +1,7 @@
 {
   "name": "llm-autokit",
-  "version": "0.1.0",
-  "description": "Auto-configure and call Claude, ChatGPT and Gemini through one tiny, dependency-free API.",
+  "version": "0.2.0",
+  "description": "Auto-configure and call Claude, ChatGPT and Gemini through one tiny, dependency-free API, for Node.js, Supabase Edge Functions and Python.",
   "type": "module",
   "main": "./dist/cjs/index.js",
   "types": "./dist/esm/index.d.ts",
@@ -23,6 +23,7 @@
   "files": [
     "dist",
     "templates",
+    "!templates/**/__pycache__",
     "README.md"
   ],
   "scripts": {
@@ -38,7 +39,10 @@
     "chatgpt",
     "gemini",
     "ai",
-    "sdk"
+    "sdk",
+    "supabase",
+    "edge-functions",
+    "python"
   ],
   "license": "MIT",
   "author": "rana-devanand",

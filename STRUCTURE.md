@@ -25,7 +25,7 @@ A complete map of the `package/` folder: what each file does, how the pieces con
 
 | Surface | Entry | Purpose |
 |---|---|---|
-| **CLI + scaffold** (primary) | `npx llm-autokit init` | Copies a small, readable `llm/` folder of TypeScript into the user's project. The user owns and edits that code. |
+| **CLI + scaffold** (primary) | `npx llm-autokit init` | Asks for a backend (Node.js, Supabase or Python) and copies small, readable TypeScript into the user's project. The user owns and edits that code. |
 | **Programmatic library** (original API) | `import … from "llm-autokit"` | A compiled dual ESM/CJS library: `createLLM`, `ask`, `askStream`, and config helpers. |
 
 The README and the website describe the scaffold. The library is the first version of the package and still ships.
@@ -64,17 +64,35 @@ package/
 │       ├── openai.ts           ChatGPT REST adapter
 │       └── gemini.ts           Gemini REST adapter
 │
-├── templates/                  Source of the scaffold; copied verbatim into user projects
-│   ├── index.ts                Single entry point: re-exports everything
-│   ├── manager.ts              generate, chat, stream, generateWith + fallback logic
-│   ├── claude.ts               askClaude / chatClaude / streamClaude
-│   ├── openai.ts               askOpenAI / chatOpenAI / streamOpenAI
-│   ├── gemini.ts               askGemini / chatGemini / streamGemini
-│   ├── config.ts               Env key names, provider order, models.json loader
-│   ├── models.json             The models each provider may use (user edits this)
-│   ├── types.ts                Provider, Message, options and result types
-│   ├── utils.ts                postJson, readSSE (stream parser), tryParse
-│   └── example.ts              Runnable demo of every function
+├── templates/                  Source of the scaffolds, one folder per backend
+│   ├── shared/                 Runtime-independent code, copied into EVERY backend
+│   │   ├── manager.ts          generate, chat, stream, generateWith + fallback logic
+│   │   ├── claude.ts           askClaude / chatClaude / streamClaude
+│   │   ├── openai.ts           askOpenAI / chatOpenAI / streamOpenAI
+│   │   ├── gemini.ts           askGemini / chatGemini / streamGemini
+│   │   ├── types.ts            Provider, Message, options and result types
+│   │   └── utils.ts            postJson, readSSE (stream parser), tryParse
+│   ├── node/                   Node.js only
+│   │   ├── index.ts            Single entry point: re-exports everything
+│   │   ├── config.ts           Env key names, provider order, models.json loader (process.env, fs)
+│   │   ├── models.json         The models each provider may use (user edits this)
+│   │   └── example.ts          Runnable demo of every function
+│   ├── python/                 Python only (standard library, Python 3.9+): copied as-is into <dir>/
+│   │   ├── __init__.py         Entry point: from llm import generate, chat, stream, generate_with
+│   │   ├── manager.py          Same four functions and fallback logic, in snake_case
+│   │   ├── claude.py openai.py gemini.py   ask_* / chat_* / stream_* per provider (urllib)
+│   │   ├── config.py           Env key names, order, models.json loader, tiny .env loader
+│   │   ├── models.json         Same shape as the Node one (read from next to config.py)
+│   │   ├── schemas.py          Result / ChatResult / Message (not types.py: avoids shadowing stdlib)
+│   │   ├── _http.py            post_json, read_sse, LLMError (not http.py: avoids shadowing stdlib)
+│   │   └── example.py          Run with: python -m llm.example
+│   └── supabase/               Supabase Edge Functions only (Deno)
+│       ├── lib/                Goes to supabase/functions/_shared/<dir>/
+│       │   ├── index.ts        Entry point (imports carry .ts extensions)
+│       │   ├── config.ts       Same API as the Node config, reads Deno.env
+│       │   └── models.ts       The models each provider may use (a .ts file, no fs in edge functions)
+│       └── function/
+│           └── index.ts        Goes to supabase/functions/<dir>/index.ts: the HTTP handler
 │
 ├── dist/                       Build output (generated, ships to npm, git-ignored)
 │   ├── esm/                    ESM build + cli.js (the `bin`)  → {"type":"module"}
@@ -91,7 +109,7 @@ package/
 
 ## 3. How the pieces connect
 
-### Install and scaffold flow
+### Install and scaffold flow (Node.js; the Supabase flow is in section 5b)
 
 ```
 npm i -D llm-autokit
@@ -138,18 +156,20 @@ types.ts ◄── config.ts ◄── claude.ts ──┐
 ## 4. The CLI (`src/cli.ts`)
 
 ```
-Usage: llm-autokit init [--dir llm] [--force]
+Usage: llm-autokit init [--backend node|supabase|python] [--dir llm] [--force]
 ```
 
 | Flag | Default | Effect |
 |---|---|---|
+| `--backend <name>` | asked | `node`, `supabase` or `python`. When omitted in a terminal, `init` shows a menu. Without a terminal it defaults to `node`, so scripts keep working. |
 | `--dir <name>` | `llm` | Folder to create in the current directory. Also rewrites the `models.json` path inside the copied `config.ts`. |
 | `--force` | off | Overwrite files that already exist. Without it, existing files are skipped and reported. |
 
 Steps, in order:
 
-1. Create the target folder.
-2. For every file in `templates/`: copy it (skip if it exists unless `--force`). `config.ts` is rewritten so `"llm/models.json"` becomes `"<dir>/models.json"`.
+1. Pick the backend (flag, menu, or the `node` default).
+1b. If the target folder already exists (and no `--force`, and a terminal is attached), ask: new folder (prompts for a name, rejects names that are taken), overwrite, or cancel. Without a terminal, existing files are skipped as before.
+2. Copy `templates/shared/` plus that backend's folder (Supabase also rewrites relative imports to end in `.ts`, which Deno requires). Existing files are skipped unless `--force`. For Node, `config.ts` is rewritten so `"llm/models.json"` becomes `"<dir>/models.json"`.
 3. Write `.env.example` (only if missing or with `--force`).
 4. Append any missing `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` lines to `.env`, with empty values and a comment saying where to get each key. Existing values are never touched.
 5. Print next steps.
@@ -191,7 +211,43 @@ Shared rules:
 
 ---
 
-## 6. What the user gets after `init`
+### 5a. The Python scaffold
+
+`npx llm-autokit init --backend python` copies `templates/python/` into `<dir>/` (default `llm/`) and writes the same `.env` files as Node. Notes:
+
+- It is a hand-written port, not generated from `shared/`: same behaviour and error types, Python naming (`generate_with`, `max_tokens`, `on_fallback`), dataclass results with attribute access, synchronous calls and generators for `stream`.
+- File names avoid the standard library: `schemas.py` (not `types.py`) and `_http.py` (not `http.py`), so running a script from inside the folder never shadows `types`/`http`.
+- `--dir` must be a valid module name (`^[A-Za-z_][A-Za-z0-9_]*$`); the CLI rejects anything else, including in the "new folder" prompt.
+- `models.json` is found relative to `config.py`, so the CLI does not rewrite any path.
+- There is no abort signal; a caller stops a stream by closing the generator.
+- Keep behaviour in step with `shared/manager.ts` when you change fallback rules.
+
+### 5b. The Supabase scaffold
+
+`npx llm-autokit init --backend supabase` writes, relative to the project root:
+
+```
+supabase/functions/
+├── _shared/<dir>/       the library (shared/ + supabase/lib/); import from your own functions
+├── <dir>/index.ts       the edge function
+├── .env                 key names added (empty values); loaded by `supabase functions serve`
+└── .env.example
+```
+
+`<dir>/index.ts` is a `Deno.serve` handler. `POST` with `{ action, prompt | messages, provider?, options? }`:
+
+| `action` | Calls | Response |
+|---|---|---|
+| `generate` | `generate()` | JSON result |
+| `chat` | `chat()` | JSON result |
+| `generateWith` | `generateWith(provider, ...)` | JSON result |
+| `stream` | `stream()` | Server-Sent Events: `data: {"text":"..."}` per chunk, then `data: "[DONE]"` |
+
+Safety rules in the handler: only whitelisted `options` pass through (no callbacks), `maxTokens` is capped at 4096, the request's abort signal cancels the LLM call, and Supabase JWT verification is left on (the default). Errors map to `400` (bad request / unlisted model), `502` (all providers or models failed, with `attempts`) and `500`. Streams that fail before the first chunk return a real error status instead of an empty `200`.
+
+Keys are Supabase secrets read with `Deno.env.get`. Locally they come from `supabase/functions/.env`; for a deployed function use `supabase secrets set --env-file supabase/functions/.env`.
+
+## 6. What the user gets after `init` (Node.js)
 
 ```
 your-project/
@@ -348,11 +404,13 @@ Release checklist:
 
 | I want to… | Edit |
 |---|---|
-| Change default or allowed models | `templates/models.json` |
-| Add a model name for everyone | `templates/models.json` (and bump the version) |
-| Add a provider | New `templates/<name>.ts` (copy `openai.ts`), add it to `Provider` in `types.ts`, `ENV_KEYS` in `config.ts`, `adapters` in `manager.ts`, `index.ts` exports, the key list in `src/cli.ts`, and `models.json` |
-| Change fallback behaviour | `templates/manager.ts` (`withFallback`, `pickProviders`, `generateWith`) |
-| Change the files `init` creates | Add or remove files in `templates/` (the CLI copies the whole folder) |
+| Change default or allowed models | `templates/node/models.json` and `templates/supabase/lib/models.ts` |
+| Add a model name for everyone | the same two files (and bump the version) |
+| Add a provider | New `templates/shared/<name>.ts` (copy `openai.ts`) **and** `templates/python/<name>.py`, add it to `Provider` in `shared/types.ts`, `ENV_KEYS` in **both** `node/config.ts` and `supabase/lib/config.ts`, `adapters` in `shared/manager.ts`, both `index.ts` exports, `PROVIDERS` in `supabase/function/index.ts`, the key list in `src/cli.ts`, and the models in `node/models.json` and `supabase/lib/models.ts` |
+| Add a backend | New `templates/<backend>/` folder, an entry in `BACKENDS` and a `scaffold<Backend>()` function in `src/cli.ts` |
+| Change the Supabase HTTP API | `templates/supabase/function/index.ts` |
+| Change fallback behaviour (all backends) | `templates/shared/manager.ts` (`withFallback`, `pickProviders`, `generateWith`) |
+| Change the files `init` creates | Add or remove files in the matching `templates/` folder (the CLI copies each whole folder) |
 | Change the `.env` text `init` writes | `ENV_VARS` and `writeEnvFiles` in `src/cli.ts` |
 | Change CLI flags | `src/cli.ts` |
 | Change the compiled library | `src/*` then `npm run build` |
@@ -364,7 +422,7 @@ After editing `templates/`, refresh a test project with `npx llm-autokit init --
 ## 14. Roadmap
 
 - **Node.js**: available now (this package).
-- **Supabase**: planned; the same functions and `models.json`.
-- **Python**: planned; the same functions and `models.json`.
+- **Supabase**: available now (Edge Function scaffold, same functions, models in `models.ts`).
+- **Python**: available now (standard library only, same functions in snake_case, same `models.json`).
 
 More technologies will be announced as they launch. When a new runtime is added, keep the same function names (`generate`, `chat`, `stream`, `generateWith`) and the same `models.json` shape so projects behave the same everywhere.
